@@ -1,6 +1,9 @@
 import os
 from pathlib import Path
 
+import dj_database_url
+from django.core.exceptions import ImproperlyConfigured
+
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 
@@ -51,19 +54,20 @@ ROOT_URLCONF = 'config.urls'
 WSGI_APPLICATION = 'config.wsgi.application'
 
 
-DATABASES = {
-    'default': {
-        'ENGINE': 'django.db.backends.sqlite3',
-        'NAME': BASE_DIR / 'db.sqlite3',
-    }
-}
+DATABASE_URL = env('DATABASE_URL')
 
-if env('DATABASE_URL'):
-    import dj_database_url
-    db = dj_database_url.parse(env('DATABASE_URL'), conn_max_age=0)
+if not DATABASE_URL:
+    raise ImproperlyConfigured(
+        'Не задана строка подключения к базе. Добавьте DATABASE_URL в файл .env '
+        '(пример в .env.example).'
+    )
+
+db = dj_database_url.parse(DATABASE_URL, conn_max_age=0)
+if db['ENGINE'].endswith('postgresql'):
+    # Neon работает через пулер: серверные курсоры и подготовленные запросы ему не подходят.
     db['DISABLE_SERVER_SIDE_CURSORS'] = True
     db.setdefault('OPTIONS', {})['prepare_threshold'] = None
-    DATABASES['default'] = db
+DATABASES = {'default': db}
 
 
 AUTH_PASSWORD_VALIDATORS = [

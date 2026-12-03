@@ -2,7 +2,7 @@ from django.contrib.auth.models import User
 from rest_framework import serializers
 
 from .models import Booking, Favorite, Notification, Profile, Venue, VenuePhoto
-from .services import next_free
+from .services import next_free, normalize_phone
 
 
 def role_of(user):
@@ -47,7 +47,7 @@ class VenueSerializer(serializers.ModelSerializer):
     class Meta:
         model = Venue
         fields = [
-            'id', 'sport', 'name', 'address', 'price', 'rating', 'surface',
+            'id', 'sport', 'name', 'address', 'phone', 'price', 'rating', 'surface',
             'capacity', 'open_hour', 'close_hour', 'is_active',
             'is_favorite', 'next_free', 'photo_url',
         ]
@@ -74,6 +74,12 @@ class VenueSerializer(serializers.ModelSerializer):
         if close_hour <= open_hour:
             raise serializers.ValidationError('Закрытие должно быть позже открытия')
         return data
+
+    def validate_phone(self, value):
+        phone = normalize_phone(value)
+        if phone is None:
+            raise serializers.ValidationError('Введите корректный номер телефона')
+        return phone
 
     def validate_price(self, value):
         if value < 100:

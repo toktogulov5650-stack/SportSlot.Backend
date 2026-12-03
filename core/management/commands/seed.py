@@ -35,9 +35,11 @@ class Command(BaseCommand):
             make_user('Салтанат', 'saltanat@gmail.com', 'user'),
         ]
 
+        phones = iter(f'+99670000{n:04d}' for n in range(1, 100))
+
         def venue(owner, sport, name, address, price, rating, surface, capacity):
             return Venue.objects.create(owner=owner, sport=sport, name=name, address=address,
-                                        price=price, rating=rating, surface=surface,
+                                        phone=next(phones), price=price, rating=rating, surface=surface,
                                         capacity=capacity)
 
         green = venue(ruslan, 'Футбол', 'Green Arena', 'г. Ош, ул. Курманжан Датка, 12', 1200, 4.9, 'Газон', '10×10')

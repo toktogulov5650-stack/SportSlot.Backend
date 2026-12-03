@@ -32,6 +32,7 @@ class Venue(models.Model):
     sport = models.CharField(max_length=20, choices=SPORTS)
     name = models.CharField(max_length=100)
     address = models.CharField(max_length=200)
+    phone = models.CharField(max_length=20, blank=True, default='', help_text='Контактный телефон, +996XXXXXXXXX')
     price = models.PositiveIntegerField(help_text='Цена за час, сом')
     rating = models.FloatField(default=0)
     surface = models.CharField(max_length=30, default='Газон')

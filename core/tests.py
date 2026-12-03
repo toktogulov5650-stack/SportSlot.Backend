@@ -192,6 +192,21 @@ class OwnerTests(BaseTest):
 
         self.assertEqual(self.oc2.patch(f'/api/owner/venues/{venue_id}/', {'price': 1}, format='json').status_code, 404)
 
+    def test_venue_phone_is_normalized(self):
+        data = {'sport': 'Теннис', 'name': 'Корт', 'address': 'ул. Новая, 5', 'price': 800,
+                'surface': 'Хард', 'capacity': '2–4', 'open_hour': 9, 'close_hour': 21}
+        for raw in ('0700 123 456', '700123456', '+996 (700) 123-456', '996700123456'):
+            r = self.oc.post('/api/owner/venues/', {**data, 'phone': raw}, format='json')
+            self.assertEqual(r.status_code, 201, raw)
+            self.assertEqual(r.data['phone'], '+996700123456')
+
+        r = self.oc.post('/api/owner/venues/', {**data, 'phone': 'abc123'}, format='json')
+        self.assertEqual(r.status_code, 400)
+        r = self.oc.post('/api/owner/venues/', {**data, 'phone': '12345'}, format='json')
+        self.assertEqual(r.status_code, 400)
+        # без телефона площадку можно сохранить
+        self.assertEqual(self.oc.post('/api/owner/venues/', data, format='json').status_code, 201)
+
     def test_hidden_venue_is_not_in_catalog(self):
         self.oc.patch(f'/api/owner/venues/{self.venue.id}/', {'is_active': False}, format='json')
         self.assertEqual(len(self.pc.get('/api/venues/').data), 0)

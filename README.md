@@ -13,15 +13,22 @@
 ## Запуск
 
 ```bash
-cd D:\SportSlot.Backend
-.venv\Scripts\Activate.ps1
+git clone https://github.com/toktogulov5650-stack/SportSlot.Backend.git
+cd SportSlot.Backend
+python3 -m venv .venv
+source .venv/bin/activate          # Windows: .venv\Scripts\Activate.ps1
 pip install -r requirements.txt
+cp .env.example .env               # внутри уже стоит быстрый вариант с SQLite
 python manage.py migrate
 python manage.py seed
 python manage.py runserver
 ```
 
-* `migrate` — создаёт таблицы в базе (файл `db.sqlite3`);
+Подключение к базе берётся **только** из файла `.env` (переменная `DATABASE_URL`).
+Без неё сервер не запустится и сообщит, что именно не хватает. Свою строку для
+Postgres (например, из Neon) вставляйте только в `.env`, а не в код.
+
+* `migrate` — создаёт таблицы в базе;
 * `seed` — заполняет базу тестовыми данными (один раз);
 * `runserver` — запускает сервер на http://127.0.0.1:8000.
 

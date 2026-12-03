@@ -54,6 +54,29 @@ def is_past(day, hour):
     return day == today() and hour <= now().hour
 
 
+def normalize_phone(raw):
+    """Приводит телефон к виду +996XXXXXXXXX. Пустая строка допустима.
+
+    Принимает: +996 700 123 456, 0700123456, 700123456, 996700123456.
+    Возвращает None, если номер не похож на номер телефона.
+    """
+    raw = (raw or '').strip()
+    if not raw:
+        return ''
+    digits = ''.join(ch for ch in raw if ch.isdigit())
+    if not all(ch.isdigit() or ch in ' +-()' for ch in raw):
+        return None
+    if raw.startswith('+') and not digits.startswith('996'):
+        return '+' + digits if 10 <= len(digits) <= 15 else None
+    if digits.startswith('996') and len(digits) == 12:
+        return '+' + digits
+    if digits.startswith('0') and len(digits) == 10:
+        return '+996' + digits[1:]
+    if len(digits) == 9:
+        return '+996' + digits
+    return None
+
+
 def notify(user, title, text, sport='Футбол'):
     Notification.objects.create(user=user, title=title, text=text, sport=sport)
 
