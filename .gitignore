@@ -4,3 +4,5 @@ __pycache__/
 db.sqlite3
 staticfiles/
 .env
+demo_owners.txt
+seed_photos/
