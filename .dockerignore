@@ -8,3 +8,9 @@ staticfiles
 .gitignore
 README.md
 DEPLOY.md
+demo_owners.txt
+seed_photos
+docs
+scripts
+.github
+*-key.json

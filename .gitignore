@@ -6,3 +6,5 @@ staticfiles/
 .env
 demo_owners.txt
 seed_photos/
+github-deployer-key.json
+*-key.json
