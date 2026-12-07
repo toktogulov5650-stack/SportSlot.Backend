@@ -18,10 +18,10 @@ permissions:
   contents: read
 
 env:
-  PROJECT: ecobilling-karakulja
+  PROJECT: word-ap-project
   REGION: europe-west3
   SERVICE: sportslot-api
-  IMAGE: europe-west3-docker.pkg.dev/ecobilling-karakulja/sportslot/sportslot-api
+  IMAGE: europe-west3-docker.pkg.dev/word-ap-project/sportslot/sportslot-api
 
 jobs:
   deploy:

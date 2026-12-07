@@ -1,6 +1,6 @@
 # Размещение на Google Cloud Run
 
-Проект Google Cloud: `ecobilling-karakulja` (оплата уже подключена, Cloud Run включён).
+Проект Google Cloud: `word-ap-project` (оплата подключена). Раньше сервис жил в `ecobilling-karakulja`, но там оплата выключена.
 Сервис называется `sportslot-api`. База данных: бесплатный PostgreSQL (Neon).
 
 ## 1. Создать базу данных (один раз)
@@ -25,7 +25,7 @@
 Затем запустите деплой (вместо `КЛЮЧ` и `СТРОКА_ИЗ_NEON` вставьте свои значения):
 
 ```bash
-gcloud run deploy sportslot-api --project ecobilling-karakulja --source . --region europe-west3 --allow-unauthenticated --set-env-vars "^@^DEBUG=0@SEED_DEMO=1@SECRET_KEY=КЛЮЧ@DATABASE_URL=СТРОКА_ИЗ_NEON"
+gcloud run deploy sportslot-api --project word-ap-project --source . --region europe-west3 --allow-unauthenticated --set-env-vars "^@^DEBUG=0@SEED_DEMO=1@SECRET_KEY=КЛЮЧ@DATABASE_URL=СТРОКА_ИЗ_NEON"
 ```
 
 * `--source .` — Google сам соберёт контейнер по `Dockerfile`, Docker на компьютере не нужен;
@@ -68,7 +68,7 @@ gcloud run deploy sportslot-api --project ecobilling-karakulja --source . --regi
 сохраняются, поэтому в следующие разы достаточно:
 
 ```bash
-gcloud run deploy sportslot-api --project ecobilling-karakulja --source . --region europe-west3
+gcloud run deploy sportslot-api --project word-ap-project --source . --region europe-west3
 ```
 
 ## Что делают переменные окружения
