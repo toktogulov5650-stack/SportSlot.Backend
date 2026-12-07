@@ -18,6 +18,17 @@ urlpatterns = [
     path('notifications/', views.notifications),
     path('notifications/read/', views.notifications_read),
 
+    path('chats/', views.chats),
+    path('chats/<int:conversation_id>/messages/', views.chat_messages),
+
+    path('tournaments/', views.tournaments_list),
+    path('tournaments/<int:tournament_id>/', views.tournament_detail),
+    path('tournaments/<int:tournament_id>/join/', views.tournament_join),
+    path('tournaments/<int:tournament_id>/leave/', views.tournament_leave),
+
+    path('owner/tournaments/', views.owner_tournaments),
+    path('owner/tournaments/<int:tournament_id>/cancel/', views.owner_tournament_cancel),
+
     path('owner/venues/', views.owner_venues),
     path('owner/venues/<int:venue_id>/', views.owner_venue_detail),
     path('owner/venues/<int:venue_id>/block/', views.owner_block_slot),

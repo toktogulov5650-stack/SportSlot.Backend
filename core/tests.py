@@ -9,7 +9,7 @@ from rest_framework.authtoken.models import Token
 from rest_framework.test import APIClient
 
 from . import services
-from .models import BookedHour, Booking, Profile, Venue
+from .models import BookedHour, Booking, Conversation, Message, Notification, Profile, Tournament, Venue
 
 
 def make_user(email, role, name='Тест'):
@@ -326,3 +326,267 @@ class MiscTests(BaseTest):
     def test_venues_list_has_next_free(self):
         item = self.pc.get('/api/venues/').data[0]
         self.assertIsNotNone(item['next_free'])
+
+
+class TournamentTests(BaseTest):
+
+    def setUp(self):
+        super().setUp()
+        self.player3 = make_user('player3@gmail.com', 'user', 'Третий игрок')
+        self.pc3 = client_for(self.player3)
+
+    def create(self, client=None, **kw):
+        data = {'venue': self.venue.id, 'title': 'Кубок весны', 'date': self.day.isoformat(),
+                'start_hour': 10, 'hours_count': 2, 'fee': 200, 'max_players': 2}
+        data.update(kw)
+        return (client or self.oc).post('/api/owner/tournaments/', data, format='json')
+
+    def states(self):
+        return {s['hour']: s['state'] for s in services.day_slots(self.venue, self.day)}
+
+    def test_owner_creates_tournament_and_hours_are_blocked(self):
+        r = self.create()
+        self.assertEqual(r.status_code, 201)
+        self.assertEqual(r.data['players_count'], 0)
+        st = self.states()
+        self.assertEqual((st[10], st[11], st[12]), ('blocked', 'blocked', 'free'))
+
+    def test_only_owner_of_venue_can_create(self):
+        self.assertEqual(self.create(self.pc).status_code, 403)
+        self.assertEqual(self.create(self.oc2).status_code, 404)
+
+    def test_cannot_create_over_booking_or_in_the_past(self):
+        self.assertEqual(self.book(self.pc, [10]).status_code, 201)
+        r = self.create()
+        self.assertEqual(r.status_code, 400)
+        self.assertEqual(r.data['error'], 'Это время уже занято или закрыто')
+        past = (services.today() - timedelta(days=1)).isoformat()
+        self.assertEqual(self.create(date=past).status_code, 400)
+        self.assertEqual(Tournament.objects.count(), 0)
+
+    def test_two_tournaments_cannot_overlap(self):
+        self.assertEqual(self.create().status_code, 201)
+        self.assertEqual(self.create(start_hour=11).status_code, 400)
+        self.assertEqual(self.create(start_hour=12).status_code, 201)
+
+    def test_tournament_hours_cannot_be_booked_or_unblocked(self):
+        self.create()
+        self.assertEqual(self.book(self.pc, [10]).status_code, 400)
+        r = self.oc.post(f'/api/owner/venues/{self.venue.id}/block/',
+                         {'date': self.day.isoformat(), 'hour': 10}, format='json')
+        self.assertEqual(r.status_code, 400)
+        self.assertEqual(r.data['error'], 'Этот час занят турниром')
+
+    def test_validation_of_fields(self):
+        self.assertEqual(self.create(title='ab').status_code, 400)
+        self.assertEqual(self.create(max_players=1).status_code, 400)
+        self.assertEqual(self.create(hours_count=0).status_code, 400)
+        self.assertEqual(self.create(hours_count=9).status_code, 400)
+        far = (services.today() + timedelta(days=90)).isoformat()
+        self.assertEqual(self.create(date=far).status_code, 400)
+
+    def test_player_joins_once_and_sees_it(self):
+        tid = self.create().data['id']
+        r = self.pc.post(f'/api/tournaments/{tid}/join/')
+        self.assertEqual(r.status_code, 200)
+        self.assertTrue(r.data['joined'])
+        self.assertEqual(r.data['players_count'], 1)
+        self.assertEqual(r.data['players'], ['Игрок'])
+        self.assertEqual(self.pc.post(f'/api/tournaments/{tid}/join/').status_code, 400)
+        self.assertTrue(Notification.objects.filter(user=self.player, title='Вы записаны на турнир').exists())
+        self.assertTrue(Notification.objects.filter(user=self.owner, title='Новый участник турнира').exists())
+        listed = self.pc.get('/api/tournaments/').data
+        self.assertEqual([x['joined'] for x in listed], [True])
+        self.assertEqual([x['joined'] for x in self.pc2.get('/api/tournaments/').data], [False])
+
+    def test_tournament_cannot_overfill(self):
+        tid = self.create(max_players=2).data['id']
+        self.assertEqual(self.pc.post(f'/api/tournaments/{tid}/join/').status_code, 200)
+        self.assertEqual(self.pc2.post(f'/api/tournaments/{tid}/join/').status_code, 200)
+        r = self.pc3.post(f'/api/tournaments/{tid}/join/')
+        self.assertEqual(r.status_code, 400)
+        self.assertEqual(r.data['error'], 'Мест больше нет')
+
+    def test_owner_cannot_join(self):
+        tid = self.create().data['id']
+        self.assertEqual(self.oc.post(f'/api/tournaments/{tid}/join/').status_code, 403)
+
+    def test_player_can_leave_and_place_is_freed(self):
+        tid = self.create(max_players=2).data['id']
+        self.pc.post(f'/api/tournaments/{tid}/join/')
+        self.pc2.post(f'/api/tournaments/{tid}/join/')
+        self.assertEqual(self.pc3.post(f'/api/tournaments/{tid}/leave/').status_code, 400)
+        r = self.pc.post(f'/api/tournaments/{tid}/leave/')
+        self.assertEqual(r.status_code, 200)
+        self.assertFalse(r.data['joined'])
+        self.assertEqual(self.pc3.post(f'/api/tournaments/{tid}/join/').status_code, 200)
+
+    def test_cancel_frees_hours_and_notifies_players(self):
+        tid = self.create().data['id']
+        self.pc.post(f'/api/tournaments/{tid}/join/')
+        self.assertEqual(self.oc2.post(f'/api/owner/tournaments/{tid}/cancel/').status_code, 404)
+        self.assertEqual(self.pc.post(f'/api/owner/tournaments/{tid}/cancel/').status_code, 403)
+        r = self.oc.post(f'/api/owner/tournaments/{tid}/cancel/')
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.data['status'], 'cancelled')
+        self.assertEqual(self.states()[10], 'free')
+        self.assertTrue(Notification.objects.filter(user=self.player, title='Турнир отменён').exists())
+        self.assertEqual(self.pc2.post(f'/api/tournaments/{tid}/join/').status_code, 400)
+        self.assertEqual(self.oc.post(f'/api/owner/tournaments/{tid}/cancel/').status_code, 400)
+        self.assertEqual(self.book(self.pc, [10]).status_code, 201)
+
+    def test_list_shows_only_open_future_tournaments_with_filter(self):
+        a = self.create().data['id']
+        b = self.create(start_hour=14, title='Второй').data['id']
+        self.oc.post(f'/api/owner/tournaments/{b}/cancel/')
+        self.assertEqual([x['id'] for x in self.pc.get('/api/tournaments/').data], [a])
+        self.assertEqual(self.pc.get('/api/tournaments/?sport=Теннис').data, [])
+        own = self.oc.get('/api/owner/tournaments/').data
+        self.assertEqual(sorted(x['id'] for x in own), sorted([a, b]))
+        self.assertEqual(self.oc2.get('/api/owner/tournaments/').data, [])
+        self.assertEqual(self.pc.get('/api/owner/tournaments/').status_code, 403)
+
+    def test_finished_tournament_is_not_listed_and_cannot_be_joined(self):
+        tid = self.create().data['id']
+        Tournament.objects.filter(id=tid).update(date=services.today() - timedelta(days=1))
+        self.assertEqual(self.pc.get('/api/tournaments/').data, [])
+        self.assertEqual(self.pc.post(f'/api/tournaments/{tid}/join/').status_code, 400)
+
+    def test_venue_with_upcoming_tournament_cannot_be_deleted(self):
+        tid = self.create().data['id']
+        r = self.oc.delete(f'/api/owner/venues/{self.venue.id}/')
+        self.assertEqual(r.status_code, 400)
+        self.assertEqual(r.data['error'], 'Сначала отмените будущие турниры')
+        self.oc.post(f'/api/owner/tournaments/{tid}/cancel/')
+        self.assertEqual(self.oc.delete(f'/api/owner/venues/{self.venue.id}/').status_code, 204)
+
+    def test_hidden_venue_tournament_is_not_listed(self):
+        self.create()
+        Venue.objects.filter(id=self.venue.id).update(is_active=False)
+        self.assertEqual(self.pc.get('/api/tournaments/').data, [])
+
+
+class ChatTests(BaseTest):
+
+    def start(self, client=None, venue=None):
+        r = (client or self.pc).post('/api/chats/', {'venue': (venue or self.venue).id}, format='json')
+        return r
+
+    def say(self, client, cid, text):
+        return client.post(f'/api/chats/{cid}/messages/', {'text': text}, format='json')
+
+    def test_player_starts_one_conversation_per_venue(self):
+        a = self.start()
+        b = self.start()
+        self.assertEqual((a.status_code, b.status_code), (201, 201))
+        self.assertEqual(a.data['id'], b.data['id'])
+        self.assertEqual(Conversation.objects.count(), 1)
+        other = self.make_venue(self.owner2, 'Вторая арена')
+        self.assertNotEqual(self.start(venue=other).data['id'], a.data['id'])
+
+    def test_owner_cannot_start_and_hidden_venue_is_unavailable(self):
+        self.assertEqual(self.start(self.oc).status_code, 403)
+        Venue.objects.filter(id=self.venue.id).update(is_active=False)
+        self.assertEqual(self.start().status_code, 404)
+        self.assertEqual(self.pc.post('/api/chats/', {'venue': 99999}, format='json').status_code, 404)
+
+    def test_messages_go_both_ways_and_list_shows_them(self):
+        cid = self.start().data['id']
+        self.assertEqual(self.say(self.pc, cid, 'Здравствуйте! Можно позвонить?').status_code, 201)
+        self.assertEqual(self.say(self.oc, cid, 'Да, конечно').status_code, 201)
+        msgs = self.pc.get(f'/api/chats/{cid}/messages/').data['messages']
+        self.assertEqual([m['text'] for m in msgs], ['Здравствуйте! Можно позвонить?', 'Да, конечно'])
+        self.assertEqual([m['mine'] for m in msgs], [True, False])
+        msgs_owner = self.oc.get(f'/api/chats/{cid}/messages/').data['messages']
+        self.assertEqual([m['mine'] for m in msgs_owner], [False, True])
+
+    def test_list_titles_and_unread_counters(self):
+        cid = self.start().data['id']
+        self.assertEqual(self.pc.get('/api/chats/').data, [])      # пустая беседа не показывается
+        self.say(self.pc, cid, 'Привет')
+        self.say(self.pc, cid, 'Есть свободное время?')
+        owner_list = self.oc.get('/api/chats/').data
+        self.assertEqual(len(owner_list), 1)
+        self.assertEqual(owner_list[0]['title'], 'Игрок')           # владелец видит имя игрока
+        self.assertEqual(owner_list[0]['unread'], 2)
+        self.assertEqual(owner_list[0]['last_text'], 'Есть свободное время?')
+        player_list = self.pc.get('/api/chats/').data
+        self.assertEqual(player_list[0]['title'], self.venue.name)  # игрок видит площадку
+        self.assertEqual(player_list[0]['unread'], 0)
+        self.assertTrue(player_list[0]['last_mine'])
+
+    def test_opening_conversation_marks_messages_read(self):
+        cid = self.start().data['id']
+        self.say(self.pc, cid, 'Привет')
+        self.oc.get(f'/api/chats/{cid}/messages/')
+        self.assertEqual(self.oc.get('/api/chats/').data[0]['unread'], 0)
+        self.say(self.oc, cid, 'Здравствуйте')
+        self.assertEqual(self.pc.get('/api/chats/').data[0]['unread'], 1)
+        self.pc.get(f'/api/chats/{cid}/messages/')
+        self.assertEqual(self.pc.get('/api/chats/').data[0]['unread'], 0)
+        self.assertEqual(Message.objects.filter(is_read=False).count(), 0)
+
+    def test_after_parameter_returns_only_new_messages(self):
+        cid = self.start().data['id']
+        first = self.say(self.pc, cid, 'один').data['id']
+        self.say(self.pc, cid, 'два')
+        new = self.oc.get(f'/api/chats/{cid}/messages/?after={first}').data['messages']
+        self.assertEqual([m['text'] for m in new], ['два'])
+        self.assertEqual(self.oc.get(f'/api/chats/{cid}/messages/?after=abc').status_code, 200)
+
+    def test_strangers_cannot_read_or_write(self):
+        cid = self.start().data['id']
+        self.say(self.pc, cid, 'Секрет')
+        for client in (self.pc2, self.oc2):
+            self.assertEqual(client.get(f'/api/chats/{cid}/messages/').status_code, 404)
+            self.assertEqual(self.say(client, cid, 'Взлом').status_code, 404)
+            self.assertEqual(client.get('/api/chats/').data, [])
+        self.assertEqual(Message.objects.count(), 1)
+
+    def test_text_validation(self):
+        cid = self.start().data['id']
+        self.assertEqual(self.say(self.pc, cid, '   ').status_code, 400)
+        self.assertEqual(self.say(self.pc, cid, 'я' * 1001).status_code, 400)
+        self.assertEqual(self.say(self.pc, cid, 'я' * 1000).status_code, 201)
+        self.assertEqual(self.say(self.pc, cid, '  привет  ').data['text'], 'привет')
+
+    def test_deleting_venue_deletes_conversation(self):
+        cid = self.start().data['id']
+        self.say(self.pc, cid, 'Привет')
+        self.assertEqual(self.oc.delete(f'/api/owner/venues/{self.venue.id}/').status_code, 204)
+        self.assertEqual(Conversation.objects.count(), 0)
+        self.assertEqual(Message.objects.count(), 0)
+
+
+class AmenitiesTests(BaseTest):
+
+    def payload(self, **kw):
+        data = {'sport': 'Теннис', 'name': 'Корт', 'address': 'ул. Новая, 5', 'price': 800,
+                'surface': 'Хард', 'capacity': '2–4', 'open_hour': 9, 'close_hour': 21}
+        data.update(kw)
+        return data
+
+    def test_amenities_are_saved_and_returned_in_catalog(self):
+        r = self.oc.post('/api/owner/venues/', self.payload(amenities=['shower', 'parking']), format='json')
+        self.assertEqual(r.status_code, 201)
+        self.assertEqual(r.data['amenities'], ['parking', 'shower'])      # порядок как в списке удобств
+        listed = [v for v in self.pc.get('/api/venues/').data if v['id'] == r.data['id']][0]
+        self.assertEqual(listed['amenities'], ['parking', 'shower'])
+
+    def test_duplicates_are_removed_and_default_is_empty(self):
+        r = self.oc.post('/api/owner/venues/', self.payload(amenities=['wifi', 'wifi', 'cafe']), format='json')
+        self.assertEqual(r.data['amenities'], ['cafe', 'wifi'])
+        r = self.oc.post('/api/owner/venues/', self.payload(), format='json')
+        self.assertEqual(r.data['amenities'], [])
+
+    def test_unknown_amenity_is_rejected(self):
+        r = self.oc.post('/api/owner/venues/', self.payload(amenities=['sauna']), format='json')
+        self.assertEqual(r.status_code, 400)
+        self.assertEqual(Venue.objects.filter(name='Корт').count(), 0)
+
+    def test_amenities_can_be_edited(self):
+        vid = self.oc.post('/api/owner/venues/', self.payload(amenities=['wifi']), format='json').data['id']
+        r = self.oc.patch(f'/api/owner/venues/{vid}/', {'amenities': ['lighting', 'lockers']}, format='json')
+        self.assertEqual(r.data['amenities'], ['lockers', 'lighting'])
+        r = self.oc.patch(f'/api/owner/venues/{vid}/', {'price': 900}, format='json')
+        self.assertEqual(r.data['amenities'], ['lockers', 'lighting'])     # другие правки удобства не трогают

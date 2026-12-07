@@ -5,6 +5,10 @@ from django.db import models
 from django.utils import timezone
 
 
+# Удобства площадки: ключи, которые хранятся в базе и понимает приложение.
+AMENITIES = ['parking', 'shower', 'lockers', 'lighting', 'cafe', 'wifi', 'seats', 'rental']
+
+
 class Profile(models.Model):
 
     ROLES = [
@@ -40,6 +44,7 @@ class Venue(models.Model):
     open_hour = models.PositiveSmallIntegerField(default=10)
     close_hour = models.PositiveSmallIntegerField(default=22)
     is_active = models.BooleanField(default=True)
+    amenities = models.JSONField(default=list, blank=True, help_text='Удобства: parking, shower, lockers, ...')
 
     def hours(self):
         return list(range(self.open_hour, self.close_hour))
@@ -61,6 +66,9 @@ class BlockedSlot(models.Model):
     venue = models.ForeignKey(Venue, on_delete=models.CASCADE, related_name='blocked_slots')
     date = models.DateField()
     hour = models.PositiveSmallIntegerField()
+    # Если час закрыт из-за турнира, здесь ссылка на него (владелец такой час вручную не откроет).
+    tournament = models.ForeignKey('Tournament', null=True, blank=True, on_delete=models.CASCADE,
+                                   related_name='blocked_slots')
 
     class Meta:
         unique_together = ('venue', 'date', 'hour')
@@ -132,3 +140,79 @@ class Favorite(models.Model):
 
     class Meta:
         unique_together = ('user', 'venue')
+
+
+class Tournament(models.Model):
+
+    STATUSES = [
+        ('open', 'Идёт набор'),
+        ('cancelled', 'Отменён'),
+    ]
+
+    venue = models.ForeignKey(Venue, on_delete=models.CASCADE, related_name='tournaments')
+    title = models.CharField(max_length=100)
+    description = models.CharField(max_length=300, blank=True)
+    date = models.DateField()
+    start_hour = models.PositiveSmallIntegerField()
+    hours_count = models.PositiveSmallIntegerField(default=2)
+    fee = models.PositiveIntegerField(default=0, help_text='Взнос с игрока, сом')
+    max_players = models.PositiveSmallIntegerField(default=10)
+    status = models.CharField(max_length=10, choices=STATUSES, default='open')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['date', 'start_hour']
+
+    @property
+    def start(self):
+        return timezone.make_aware(datetime.combine(self.date, time(self.start_hour)))
+
+    @property
+    def end(self):
+        return self.start + timedelta(hours=self.hours_count)
+
+    @property
+    def is_finished(self):
+        return self.end <= timezone.localtime()
+
+    @property
+    def is_upcoming(self):
+        return self.status == 'open' and not self.is_finished
+
+    def __str__(self):
+        return f'{self.title} {self.date}'
+
+
+class TournamentEntry(models.Model):
+
+    tournament = models.ForeignKey(Tournament, on_delete=models.CASCADE, related_name='entries')
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='tournament_entries')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        unique_together = ('tournament', 'user')
+        ordering = ['created_at']
+
+
+class Conversation(models.Model):
+    """Переписка игрока с владельцем площадки. На пару «игрок + площадка» одна беседа."""
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='conversations')
+    venue = models.ForeignKey(Venue, on_delete=models.CASCADE, related_name='conversations')
+    last_message_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        unique_together = ('user', 'venue')
+        ordering = ['-last_message_at']
+
+
+class Message(models.Model):
+
+    conversation = models.ForeignKey(Conversation, on_delete=models.CASCADE, related_name='messages')
+    sender = models.ForeignKey(User, on_delete=models.CASCADE, related_name='sent_messages')
+    text = models.CharField(max_length=1000)
+    created_at = models.DateTimeField(auto_now_add=True)
+    is_read = models.BooleanField(default=False, help_text='Прочитано получателем')
+
+    class Meta:
+        ordering = ['id']

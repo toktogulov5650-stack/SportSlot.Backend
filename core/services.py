@@ -4,12 +4,16 @@ from datetime import timedelta
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 
-from .models import BlockedSlot, BookedHour, Booking, Notification, VenuePhoto
+from .models import (BlockedSlot, BookedHour, Booking, Conversation, Message, Notification, Tournament,
+                     TournamentEntry, VenuePhoto)
 
 MAX_HOURS = 4
 DAYS_AHEAD = 14
 CANCEL_BEFORE_MINUTES = 60
 MAX_PHOTO_BYTES = 5 * 1024 * 1024
+TOURNAMENT_DAYS_AHEAD = 60
+MAX_TOURNAMENT_HOURS = 8
+MAX_MESSAGE_LENGTH = 1000
 
 
 class BookingError(Exception):
@@ -17,6 +21,14 @@ class BookingError(Exception):
 
 
 class PhotoError(Exception):
+    pass
+
+
+class TournamentError(Exception):
+    pass
+
+
+class ChatError(Exception):
     pass
 
 
@@ -198,3 +210,111 @@ def cancel_by_owner(booking, reason):
     venue = booking.venue
     notify(booking.user, 'Бронь отменена владельцем',
            f'{venue.name}, {when}. Причина: {reason}', venue.sport)
+
+
+# ---------------------------------------------------------------------------
+# Турниры
+
+def create_tournament(venue, title, day, start_hour, hours_count, fee, max_players, description=''):
+    """Создаёт турнир и закрывает его часы на площадке (брони на это время невозможны)."""
+    title = (title or '').strip()
+    if len(title) < 3:
+        raise TournamentError('Введите название турнира')
+    if day < today() or day > today() + timedelta(days=TOURNAMENT_DAYS_AHEAD):
+        raise TournamentError('Выберите дату в ближайшие два месяца')
+    if not 1 <= hours_count <= MAX_TOURNAMENT_HOURS:
+        raise TournamentError('Турнир длится от 1 до 8 часов')
+    if not 2 <= max_players <= 200:
+        raise TournamentError('Участников должно быть от 2 до 200')
+
+    hours = list(range(start_hour, start_hour + hours_count))
+    if any(h not in venue.hours() for h in hours):
+        raise TournamentError('Площадка в это время закрыта')
+    states = {s['hour']: s['state'] for s in day_slots(venue, day)}
+    if any(states[h] == 'past' for h in hours):
+        raise TournamentError('Это время уже прошло')
+    if any(states[h] != 'free' for h in hours):
+        raise TournamentError('Это время уже занято или закрыто')
+
+    try:
+        with transaction.atomic():
+            tournament = Tournament.objects.create(
+                venue=venue, title=title, description=(description or '').strip(), date=day,
+                start_hour=start_hour, hours_count=hours_count, fee=fee, max_players=max_players)
+            for hour in hours:
+                BlockedSlot.objects.create(venue=venue, date=day, hour=hour, tournament=tournament)
+    except IntegrityError:
+        raise TournamentError('Это время только что заняли')
+    return tournament
+
+
+def _when(tournament):
+    return f'{tournament.date:%d.%m}, {tournament.start_hour:02d}:00'
+
+
+def join_tournament(user, tournament_id):
+    try:
+        with transaction.atomic():
+            tournament = Tournament.objects.select_for_update().select_related('venue__owner').get(id=tournament_id)
+            if not tournament.is_upcoming:
+                raise TournamentError('Запись на этот турнир закрыта')
+            if tournament.entries.filter(user=user).exists():
+                raise TournamentError('Вы уже записаны на этот турнир')
+            if tournament.entries.count() >= tournament.max_players:
+                raise TournamentError('Мест больше нет')
+            TournamentEntry.objects.create(tournament=tournament, user=user)
+    except IntegrityError:
+        raise TournamentError('Вы уже записаны на этот турнир')
+    venue = tournament.venue
+    notify(user, 'Вы записаны на турнир', f'{tournament.title}, {_when(tournament)}', venue.sport)
+    notify(venue.owner, 'Новый участник турнира', f'{user.first_name} · {tournament.title}', venue.sport)
+    return tournament
+
+
+def leave_tournament(user, tournament):
+    if tournament.status != 'open' or tournament.start <= now():
+        raise TournamentError('Выйти из турнира уже нельзя')
+    deleted, _ = TournamentEntry.objects.filter(tournament=tournament, user=user).delete()
+    if not deleted:
+        raise TournamentError('Вы не записаны на этот турнир')
+
+
+def cancel_tournament(tournament):
+    if not tournament.is_upcoming:
+        raise TournamentError('Этот турнир уже нельзя отменить')
+    players = list(tournament.entries.select_related('user'))
+    with transaction.atomic():
+        tournament.status = 'cancelled'
+        tournament.save(update_fields=['status'])
+        tournament.blocked_slots.all().delete()
+    for entry in players:
+        notify(entry.user, 'Турнир отменён', f'{tournament.title}, {_when(tournament)}', tournament.venue.sport)
+
+
+# ---------------------------------------------------------------------------
+# Чат
+
+def start_conversation(user, venue):
+    """Игрок открывает беседу с владельцем площадки (или возвращается к уже начатой)."""
+    if not venue.is_active:
+        raise ChatError('Площадка недоступна')
+    conversation, _ = Conversation.objects.get_or_create(user=user, venue=venue)
+    return conversation
+
+
+def send_message(user, conversation, text):
+    text = (text or '').strip()
+    if not text:
+        raise ChatError('Напишите сообщение')
+    if len(text) > MAX_MESSAGE_LENGTH:
+        raise ChatError('Сообщение слишком длинное, максимум 1000 символов')
+    with transaction.atomic():
+        message = Message.objects.create(conversation=conversation, sender=user, text=text)
+        conversation.last_message_at = message.created_at
+        conversation.save(update_fields=['last_message_at'])
+    return message
+
+
+def mark_read(user, conversation):
+    """Сообщения собеседника, которые пользователь только что открыл, считаются прочитанными."""
+    conversation.messages.filter(is_read=False).exclude(sender=user).update(is_read=True)

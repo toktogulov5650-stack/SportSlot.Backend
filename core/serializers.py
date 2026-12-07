@@ -1,7 +1,7 @@
 from django.contrib.auth.models import User
 from rest_framework import serializers
 
-from .models import Booking, Favorite, Notification, Profile, Venue, VenuePhoto
+from .models import AMENITIES, Booking, Favorite, Message, Notification, Profile, Tournament, Venue, VenuePhoto
 from .services import next_free, normalize_phone
 
 
@@ -43,12 +43,14 @@ class VenueSerializer(serializers.ModelSerializer):
     is_favorite = serializers.SerializerMethodField()
     next_free = serializers.SerializerMethodField()
     photo_url = serializers.SerializerMethodField()
+    amenities = serializers.ListField(
+        child=serializers.ChoiceField(choices=AMENITIES), required=False, max_length=len(AMENITIES))
 
     class Meta:
         model = Venue
         fields = [
             'id', 'sport', 'name', 'address', 'phone', 'price', 'rating', 'surface',
-            'capacity', 'open_hour', 'close_hour', 'is_active',
+            'capacity', 'open_hour', 'close_hour', 'is_active', 'amenities',
             'is_favorite', 'next_free', 'photo_url',
         ]
         read_only_fields = ['id', 'rating']
@@ -74,6 +76,10 @@ class VenueSerializer(serializers.ModelSerializer):
         if close_hour <= open_hour:
             raise serializers.ValidationError('Закрытие должно быть позже открытия')
         return data
+
+    def validate_amenities(self, value):
+        # без повторов, порядок как в списке удобств
+        return [a for a in AMENITIES if a in value]
 
     def validate_phone(self, value):
         phone = normalize_phone(value)
@@ -116,3 +122,72 @@ class NotificationSerializer(serializers.ModelSerializer):
     class Meta:
         model = Notification
         fields = ['id', 'title', 'text', 'sport', 'is_read', 'created_at']
+
+
+class TournamentCreateSerializer(serializers.Serializer):
+
+    venue = serializers.IntegerField()
+    title = serializers.CharField(max_length=100)
+    description = serializers.CharField(max_length=300, required=False, allow_blank=True, default='')
+    date = serializers.DateField()
+    start_hour = serializers.IntegerField(min_value=0, max_value=23)
+    hours_count = serializers.IntegerField(min_value=1, max_value=24, default=2)
+    fee = serializers.IntegerField(min_value=0, max_value=1000000, default=0)
+    max_players = serializers.IntegerField(min_value=2, max_value=200, default=10)
+
+
+def tournament_data(tournament, user, with_players=False):
+    """Турнир для приложения. players_count и joined считаются по записям."""
+    entries = list(tournament.entries.select_related('user'))
+    venue = tournament.venue
+    data = {
+        'id': tournament.id,
+        'title': tournament.title,
+        'description': tournament.description,
+        'sport': venue.sport,
+        'venue_id': venue.id,
+        'venue_name': venue.name,
+        'venue_address': venue.address,
+        'venue_phone': venue.phone,
+        'date': tournament.date.isoformat(),
+        'start_hour': tournament.start_hour,
+        'hours_count': tournament.hours_count,
+        'fee': tournament.fee,
+        'max_players': tournament.max_players,
+        'players_count': len(entries),
+        'status': tournament.status,
+        'is_finished': tournament.is_finished,
+        'joined': any(e.user_id == user.id for e in entries),
+    }
+    if with_players:
+        data['players'] = [e.user.first_name for e in entries]
+    return data
+
+
+def conversation_data(conversation, user):
+    """Беседа для списка. Для игрока собеседник — площадка, для владельца — игрок."""
+    last = conversation.messages.order_by('-id').first()
+    unread = conversation.messages.filter(is_read=False).exclude(sender=user).count()
+    venue = conversation.venue
+    as_owner = venue.owner_id == user.id
+    return {
+        'id': conversation.id,
+        'venue_id': venue.id,
+        'venue_name': venue.name,
+        'sport': venue.sport,
+        'title': conversation.user.first_name if as_owner else venue.name,
+        'subtitle': venue.name if as_owner else venue.address,
+        'last_text': last.text if last else '',
+        'last_at': (last.created_at if last else conversation.last_message_at).isoformat(),
+        'last_mine': bool(last and last.sender_id == user.id),
+        'unread': unread,
+    }
+
+
+def message_data(message, user):
+    return {
+        'id': message.id,
+        'text': message.text,
+        'mine': message.sender_id == user.id,
+        'created_at': message.created_at.isoformat(),
+    }
