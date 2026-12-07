@@ -5,7 +5,7 @@ from django.db import IntegrityError, transaction
 from django.utils import timezone
 
 from .models import (BlockedSlot, BookedHour, Booking, Conversation, Message, Notification, Tournament,
-                     TournamentEntry, VenuePhoto)
+                     TournamentEntry, TournamentPhoto, VenuePhoto)
 
 MAX_HOURS = 4
 DAYS_AHEAD = 14
@@ -42,14 +42,26 @@ def detect_image_type(data):
     return None
 
 
-def save_photo(venue, data):
+def check_photo(data):
+    """Проверяет фото (JPG, PNG или WebP до 5 МБ) и возвращает его тип."""
     kind = detect_image_type(data)
     if kind is None:
         raise PhotoError('Загрузите фото в формате JPG, PNG или WebP')
     if len(data) > MAX_PHOTO_BYTES:
         raise PhotoError('Фото слишком большое, максимум 5 МБ')
+    return kind
+
+
+def save_photo(venue, data):
+    kind = check_photo(data)
     VenuePhoto.objects.update_or_create(
         venue=venue, defaults={'data': data, 'content_type': kind})
+
+
+def save_tournament_photo(tournament, data):
+    kind = check_photo(data)
+    TournamentPhoto.objects.update_or_create(
+        tournament=tournament, defaults={'data': data, 'content_type': kind})
 
 
 def now():

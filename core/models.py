@@ -61,6 +61,14 @@ class VenuePhoto(models.Model):
     updated_at = models.DateTimeField(auto_now=True)
 
 
+class TournamentPhoto(models.Model):
+
+    tournament = models.OneToOneField('Tournament', on_delete=models.CASCADE, related_name='photo')
+    data = models.BinaryField()
+    content_type = models.CharField(max_length=30)
+    updated_at = models.DateTimeField(auto_now=True)
+
+
 class BlockedSlot(models.Model):
 
     venue = models.ForeignKey(Venue, on_delete=models.CASCADE, related_name='blocked_slots')

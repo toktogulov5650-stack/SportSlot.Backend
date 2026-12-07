@@ -14,8 +14,8 @@ from rest_framework.response import Response
 from . import services
 from django.db.models import Q
 
-from .models import (BlockedSlot, Booking, Conversation, Favorite, Notification, Profile, Tournament, Venue,
-                     VenuePhoto)
+from .models import (BlockedSlot, Booking, Conversation, Favorite, Notification, Profile, Tournament, TournamentPhoto,
+                     Venue, VenuePhoto)
 from .serializers import (
     BookingCreateSerializer, BookingSerializer, LoginSerializer,
     NotificationSerializer, RegisterSerializer, TournamentCreateSerializer, VenueSerializer,
@@ -120,6 +120,15 @@ def venue_slots(request, venue_id):
 @permission_classes([AllowAny])
 def venue_photo(request, venue_id):
     photo = get_object_or_404(VenuePhoto, venue_id=venue_id)
+    response = HttpResponse(bytes(photo.data), content_type=photo.content_type)
+    response['Cache-Control'] = 'public, max-age=86400'
+    return response
+
+
+@api_view(['GET'])
+@permission_classes([AllowAny])
+def tournament_photo(request, tournament_id):
+    photo = get_object_or_404(TournamentPhoto, tournament_id=tournament_id)
     response = HttpResponse(bytes(photo.data), content_type=photo.content_type)
     response['Cache-Control'] = 'public, max-age=86400'
     return response
@@ -281,7 +290,7 @@ def owner_block_slot(request, venue_id):
 # Турниры
 
 def _tournaments_qs():
-    return Tournament.objects.select_related('venue', 'venue__owner').prefetch_related('entries__user')
+    return Tournament.objects.select_related('venue', 'venue__owner', 'photo').prefetch_related('entries__user')
 
 
 @api_view(['GET'])
@@ -349,6 +358,27 @@ def owner_tournaments(request):
         return error(str(e))
     tournament = get_object_or_404(_tournaments_qs(), id=tournament.id)
     return Response(tournament_data(tournament, request.user, with_players=True), status=201)
+
+
+@api_view(['POST', 'DELETE'])
+def owner_tournament_photo(request, tournament_id):
+    if role_of(request.user) != 'owner':
+        return wrong_role()
+    tournament = get_object_or_404(_tournaments_qs(), id=tournament_id, venue__owner=request.user)
+
+    if request.method == 'DELETE':
+        TournamentPhoto.objects.filter(tournament=tournament).delete()
+    else:
+        try:
+            data = base64.b64decode(request.data.get('image', ''), validate=True)
+        except (binascii.Error, ValueError, TypeError):
+            return error('Не удалось прочитать фото')
+        try:
+            services.save_tournament_photo(tournament, data)
+        except services.PhotoError as e:
+            return error(str(e))
+    tournament = get_object_or_404(_tournaments_qs(), id=tournament_id)
+    return Response(tournament_data(tournament, request.user, with_players=True))
 
 
 @api_view(['POST'])

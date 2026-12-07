@@ -1,4 +1,5 @@
 from django.contrib.auth.models import User
+from django.core.exceptions import ObjectDoesNotExist
 from rest_framework import serializers
 
 from .models import AMENITIES, Booking, Favorite, Message, Notification, Profile, Tournament, Venue, VenuePhoto
@@ -136,6 +137,14 @@ class TournamentCreateSerializer(serializers.Serializer):
     max_players = serializers.IntegerField(min_value=2, max_value=200, default=10)
 
 
+def tournament_photo_url(tournament):
+    try:
+        updated = tournament.photo.updated_at
+    except ObjectDoesNotExist:
+        return None
+    return f'/api/tournaments/{tournament.id}/photo/?v={int(updated.timestamp())}'
+
+
 def tournament_data(tournament, user, with_players=False):
     """Турнир для приложения. players_count и joined считаются по записям."""
     entries = list(tournament.entries.select_related('user'))
@@ -158,6 +167,7 @@ def tournament_data(tournament, user, with_players=False):
         'status': tournament.status,
         'is_finished': tournament.is_finished,
         'joined': any(e.user_id == user.id for e in entries),
+        'photo_url': tournament_photo_url(tournament),
     }
     if with_players:
         data['players'] = [e.user.first_name for e in entries]

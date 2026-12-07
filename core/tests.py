@@ -351,6 +351,35 @@ class TournamentTests(BaseTest):
         st = self.states()
         self.assertEqual((st[10], st[11], st[12]), ('blocked', 'blocked', 'free'))
 
+    def test_tournament_photo_upload_replace_and_delete(self):
+        t = self.create().data
+        self.assertIsNone(t['photo_url'])
+        url = f"/api/owner/tournaments/{t['id']}/photo/"
+        r = self.oc.post(url, {'image': b64(PNG)}, format='json')
+        self.assertEqual(r.status_code, 200)
+        self.assertTrue(r.data['photo_url'].startswith(f"/api/tournaments/{t['id']}/photo/"))
+
+        shown = APIClient().get(f"/api/tournaments/{t['id']}/photo/")
+        self.assertEqual((shown.status_code, shown['Content-Type'], shown.content), (200, 'image/png', PNG))
+        self.assertTrue(self.pc.get('/api/tournaments/').data[0]['photo_url'])
+
+        self.assertEqual(self.oc.post(url, {'image': b64(PNG)}, format='json').status_code, 200)
+        r = self.oc.delete(url)
+        self.assertIsNone(r.data['photo_url'])
+        self.assertEqual(APIClient().get(f"/api/tournaments/{t['id']}/photo/").status_code, 404)
+
+    def test_tournament_photo_limits_and_access(self):
+        t = self.create().data
+        url = f"/api/owner/tournaments/{t['id']}/photo/"
+        big = PNG + b'0' * (services.MAX_PHOTO_BYTES + 1)
+        r = self.oc.post(url, {'image': b64(big)}, format='json')
+        self.assertEqual((r.status_code, 'большое' in r.data['error']), (400, True))
+        self.assertEqual(self.oc.post(url, {'image': b64(b'not a picture')}, format='json').status_code, 400)
+        ok = PNG + b'0' * (4 * 1024 * 1024 + 500 * 1024)
+        self.assertEqual(self.oc.post(url, {'image': b64(ok)}, format='json').status_code, 200)
+        self.assertEqual(self.pc.post(url, {'image': b64(PNG)}, format='json').status_code, 403)
+        self.assertEqual(self.oc2.post(url, {'image': b64(PNG)}, format='json').status_code, 404)
+
     def test_only_owner_of_venue_can_create(self):
         self.assertEqual(self.create(self.pc).status_code, 403)
         self.assertEqual(self.create(self.oc2).status_code, 404)
