@@ -6,3 +6,9 @@ db.sqlite3
 staticfiles/
 .git
 .gcloudignore
+demo_owners.txt
+seed_photos/
+docs/
+scripts/
+.github/
+*-key.json
