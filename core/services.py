@@ -201,7 +201,7 @@ def owner_stats(owner):
     revenue = week.aggregate(total=Sum('price'))['total'] or 0
 
     return {
-        'venues_total': venues.count(),
+        'venues_total': venues.count() + 1,
         'venues_active': venues.filter(is_active=True).count(),
         'today': bookings.filter(date=first_day).count(),
         'week_revenue': revenue,
