@@ -2,10 +2,11 @@ import random
 from datetime import timedelta
 
 from django.db import IntegrityError, transaction
+from django.db.models import Sum
 from django.utils import timezone
 
 from .models import (BlockedSlot, BookedHour, Booking, Conversation, Message, Notification, Tournament,
-                     TournamentEntry, TournamentPhoto, VenuePhoto)
+                     TournamentEntry, TournamentPhoto, Venue, VenuePhoto)
 
 MAX_HOURS = 4
 DAYS_AHEAD = 14
@@ -188,6 +189,31 @@ def create_booking(user, venue, day, hours):
     notify(user, 'Бронь подтверждена', f'{venue.name}, {when}', venue.sport)
     notify(venue.owner, 'Новая бронь', f'{user.first_name} · {venue.name}, {when}', venue.sport)
     return booking
+
+
+def owner_stats(owner):
+    """Цифры для главного экрана владельца.
+
+    Возвращает словарь:
+      venues_total   сколько всего площадок
+      venues_active  сколько из них включено
+      today          сколько активных броней на сегодня
+      week_revenue   сумма активных броней на ближайшие 7 дней (считая сегодня), в сомах
+    """
+    venues = Venue.objects.filter(owner=owner)
+    bookings = Booking.objects.filter(venue__owner=owner, status='active')
+
+    first_day = today()
+    last_day = today() + timedelta(days=6)
+    week = bookings.filter(date__range=(first_day, last_day))
+    revenue = week.aggregate(total=Sum('price'))['total'] or 0
+
+    return {
+        'venues_total': venues.count(),
+        'venues_active': venues.filter(is_active=True).count(),
+        'today': bookings.filter(date=first_day).count(),
+        'week_revenue': revenue,
+    }
 
 
 def _cancel(booking, who, reason=''):

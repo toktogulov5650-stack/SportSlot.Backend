@@ -238,6 +238,14 @@ def owner_venue_detail(request, venue_id):
     return Response(VenueSerializer(venue, context={'request': request}).data)
 
 
+@api_view(['GET'])
+def owner_stats(request):
+    """Статистика для главного экрана владельца (считает services.owner_stats)."""
+    if role_of(request.user) != 'owner':
+        return wrong_role()
+    return Response(services.owner_stats(request.user))
+
+
 @api_view(['POST', 'DELETE'])
 def owner_venue_photo(request, venue_id):
     if role_of(request.user) != 'owner':

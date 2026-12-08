@@ -310,6 +310,37 @@ class PhotoTests(BaseTest):
         self.assertEqual(APIClient().get(f'/api/venues/{self.venue.id}/photo/').status_code, 404)
 
 
+class OwnerStatsTests(BaseTest):
+    url = '/api/owner/stats/'
+
+    def test_empty_owner_has_zeros(self):
+        r = self.oc.get(self.url)
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.data, {'venues_total': 1, 'venues_active': 1, 'today': 0, 'week_revenue': 0})
+
+    def test_counts_inactive_venues_and_week_revenue(self):
+        self.book(self.pc, [10, 11])  # завтра, 2 часа по 1000
+        self.venue.is_active = False
+        self.venue.save()
+        self.make_venue(self.owner, 'Вторая арена')
+        r = self.oc.get(self.url)
+        self.assertEqual((r.data['venues_total'], r.data['venues_active']), (2, 1))
+        self.assertEqual((r.data['today'], r.data['week_revenue']), (0, 2000))
+
+    def test_cancelled_and_far_bookings_are_not_counted(self):
+        booking = self.pc.post('/api/bookings/', {'venue': self.venue.id, 'date': self.day.isoformat(),
+                                                  'hours': [10]}, format='json').data
+        self.pc.post(f"/api/bookings/{booking['id']}/cancel/")
+        self.assertEqual(self.oc.get(self.url).data['week_revenue'], 0)
+
+    def test_other_owners_data_is_not_mixed_in(self):
+        self.book(self.pc, [10])
+        self.assertEqual(self.oc2.get(self.url).data['week_revenue'], 0)
+
+    def test_only_owner_can_see_stats(self):
+        self.assertEqual(self.pc.get(self.url).status_code, 403)
+
+
 class MiscTests(BaseTest):
     def test_favorite_toggle(self):
         url = f'/api/venues/{self.venue.id}/favorite/'

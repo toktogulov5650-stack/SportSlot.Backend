@@ -31,6 +31,7 @@ urlpatterns = [
     path('owner/tournaments/<int:tournament_id>/cancel/', views.owner_tournament_cancel),
     path('owner/tournaments/<int:tournament_id>/photo/', views.owner_tournament_photo),
 
+    path('owner/stats/', views.owner_stats),
     path('owner/venues/', views.owner_venues),
     path('owner/venues/<int:venue_id>/', views.owner_venue_detail),
     path('owner/venues/<int:venue_id>/block/', views.owner_block_slot),
