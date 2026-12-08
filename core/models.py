@@ -30,6 +30,7 @@ class Venue(models.Model):
         ('Теннис', 'Теннис'),
         ('Волейбол', 'Волейбол'),
         ('Баскетбол', 'Баскетбол'),
+        
     ]
 
     owner = models.ForeignKey(User, on_delete=models.CASCADE, related_name='venues')

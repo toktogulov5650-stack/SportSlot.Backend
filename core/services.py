@@ -192,19 +192,11 @@ def create_booking(user, venue, day, hours):
 
 
 def owner_stats(owner):
-    """Цифры для главного экрана владельца.
-
-    Возвращает словарь:
-      venues_total   сколько всего площадок
-      venues_active  сколько из них включено
-      today          сколько активных броней на сегодня
-      week_revenue   сумма активных броней на ближайшие 7 дней (считая сегодня), в сомах
-    """
     venues = Venue.objects.filter(owner=owner)
     bookings = Booking.objects.filter(venue__owner=owner, status='active')
 
     first_day = today()
-    last_day = today() + timedelta(days=6)
+    last_day = today() + timedelta(days=29)
     week = bookings.filter(date__range=(first_day, last_day))
     revenue = week.aggregate(total=Sum('price'))['total'] or 0
 
