@@ -310,6 +310,25 @@ class PhotoTests(BaseTest):
         self.assertEqual(APIClient().get(f'/api/venues/{self.venue.id}/photo/').status_code, 404)
 
 
+class SportCategoryTests(BaseTest):
+    def test_owner_can_create_billiards_venue(self):
+        r = self.oc.post('/api/owner/venues/', {
+            'sport': 'Бильярд', 'name': 'Pool Club', 'address': 'г. Ош, ул. Ленина, 1',
+            'price': 500, 'surface': 'Сукно', 'capacity': '2–4', 'open_hour': 10, 'close_hour': 23,
+        }, format='json')
+        self.assertEqual(r.status_code, 201)
+        self.assertEqual(r.data['sport'], 'Бильярд')
+        sports = {v['sport'] for v in self.pc.get('/api/venues/').data}
+        self.assertIn('Бильярд', sports)
+
+    def test_unknown_sport_is_rejected(self):
+        r = self.oc.post('/api/owner/venues/', {
+            'sport': 'Шахматы', 'name': 'Клуб', 'address': 'ул. Тестовая, 1', 'price': 500,
+            'surface': 'Паркет', 'capacity': '2–4', 'open_hour': 10, 'close_hour': 22,
+        }, format='json')
+        self.assertEqual(r.status_code, 400)
+
+
 class OwnerStatsTests(BaseTest):
     url = '/api/owner/stats/'
 
