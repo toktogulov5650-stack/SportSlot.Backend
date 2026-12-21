@@ -402,11 +402,33 @@ class TournamentTests(BaseTest):
         self.assertEqual((st[10], st[11], st[12]), ('blocked', 'blocked', 'free'))
 
     def test_team_name_is_shown_instead_of_user_name(self):
-        t = self.create(max_players=3).data
-        self.assertEqual(self.pc.post(f"/api/tournaments/{t['id']}/join/", {'team_name': '  Барсы  '}, format='json').status_code, 200)
-        self.assertEqual(self.pc2.post(f"/api/tournaments/{t['id']}/join/", {}, format='json').status_code, 200)
+        t = self.create(max_players=3, entry_type='team').data
+        self.assertEqual(self.pc.post(f"/api/tournaments/{t['id']}/join/", {'team_name': '  Барсы  ', 'team_size': 2}, format='json').status_code, 200)
+        self.assertEqual(self.pc2.post(f"/api/tournaments/{t['id']}/join/", {'team_name': 'Волки', 'team_size': 1}, format='json').status_code, 400)
+        self.assertEqual(self.pc2.post(f"/api/tournaments/{t['id']}/join/", {}, format='json').status_code, 400)
         r = self.pc.get(f"/api/tournaments/{t['id']}/")
-        self.assertEqual(r.data['players'], ['Барсы', 'Второй игрок'])
+        self.assertEqual(r.data['players'], ['Барсы · 2'])
+        self.assertEqual(r.data['players_count'], 2)
+
+    def test_team_size_limits(self):
+        t = self.create(max_players=5, entry_type='team').data
+        url = f"/api/tournaments/{t['id']}/join/"
+        self.assertEqual(self.pc.post(url, {'team_name': 'Орлы', 'team_size': 1}, format='json').status_code, 400)
+        self.assertEqual(self.pc.post(url, {'team_name': 'Орлы', 'team_size': 6}, format='json').status_code, 400)
+        self.assertEqual(self.pc.post(url, {'team_name': 'Орлы', 'team_size': 4}, format='json').status_code, 200)
+        r = self.pc2.post(url, {'team_name': 'Волки', 'team_size': 2}, format='json')
+        self.assertEqual(r.status_code, 400)
+        self.assertIn('осталось 1', r.data['error'])
+        self.assertEqual(self.pc2.post(url, {'team_name': 'Волки', 'team_size': 1}, format='json').status_code, 400)
+        self.assertEqual(self.pc3.post(url, {'team_name': 'Лисы', 'team_size': 2}, format='json').status_code, 400)
+
+    def test_solo_tournament_ignores_team(self):
+        t = self.create(max_players=3).data
+        self.assertEqual(t['entry_type'], 'solo')
+        url = f"/api/tournaments/{t['id']}/join/"
+        self.assertEqual(self.pc.post(url, {'team_name': 'Орлы', 'team_size': 5}, format='json').status_code, 200)
+        r = self.pc.get(f"/api/tournaments/{t['id']}/")
+        self.assertEqual((r.data['players'], r.data['players_count']), (['Игрок'], 1))
 
     def test_tournament_photo_upload_replace_and_delete(self):
         t = self.create().data

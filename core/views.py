@@ -331,7 +331,7 @@ def tournament_join(request, tournament_id):
         return wrong_role()
     tournament = get_object_or_404(Tournament, id=tournament_id, venue__is_active=True)
     try:
-        services.join_tournament(request.user, tournament.id, request.data.get('team_name', ''))
+        services.join_tournament(request.user, tournament.id, request.data.get('team_name', ''), request.data.get('team_size', 1))
     except services.TournamentError as e:
         return error(str(e))
     tournament = get_object_or_404(_tournaments_qs(), id=tournament_id)
@@ -366,7 +366,7 @@ def owner_tournaments(request):
     try:
         tournament = services.create_tournament(
             venue, d['title'], d['date'], d['start_hour'], d['hours_count'],
-            d['fee'], d['max_players'], d['description'])
+            d['fee'], d['max_players'], d['description'], d['entry_type'])
     except services.TournamentError as e:
         return error(str(e))
     tournament = get_object_or_404(_tournaments_qs(), id=tournament.id)

@@ -245,7 +245,7 @@ def cancel_by_owner(booking, reason):
 # ---------------------------------------------------------------------------
 # Турниры
 
-def create_tournament(venue, title, day, start_hour, hours_count, fee, max_players, description=''):
+def create_tournament(venue, title, day, start_hour, hours_count, fee, max_players, description='', entry_type='solo'):
     """Создаёт турнир и закрывает его часы на площадке (брони на это время невозможны)."""
     title = (title or '').strip()
     if len(title) < 3:
@@ -270,7 +270,8 @@ def create_tournament(venue, title, day, start_hour, hours_count, fee, max_playe
         with transaction.atomic():
             tournament = Tournament.objects.create(
                 venue=venue, title=title, description=(description or '').strip(), date=day,
-                start_hour=start_hour, hours_count=hours_count, fee=fee, max_players=max_players)
+                start_hour=start_hour, hours_count=hours_count, fee=fee, max_players=max_players,
+                entry_type=entry_type)
             for hour in hours:
                 BlockedSlot.objects.create(venue=venue, date=day, hour=hour, tournament=tournament)
     except IntegrityError:
@@ -282,23 +283,43 @@ def _when(tournament):
     return f'{tournament.date:%d.%m}, {tournament.start_hour:02d}:00'
 
 
-def join_tournament(user, tournament_id, team_name=''):
+MIN_TEAM_SIZE = 2
+MAX_TEAM_SIZE = 20
+
+
+def join_tournament(user, tournament_id, team_name='', team_size=1):
     team_name = (team_name or '').strip()[:40]
     try:
         with transaction.atomic():
             tournament = Tournament.objects.select_for_update().select_related('venue__owner').get(id=tournament_id)
             if not tournament.is_upcoming:
                 raise TournamentError('Запись на этот турнир закрыта')
+            if tournament.entry_type == 'team':
+                if not team_name:
+                    raise TournamentError('Введите название команды')
+                try:
+                    team_size = int(team_size)
+                except (TypeError, ValueError):
+                    raise TournamentError('Укажите, сколько игроков в команде')
+                if not MIN_TEAM_SIZE <= team_size <= MAX_TEAM_SIZE:
+                    raise TournamentError(f'В команде должно быть от {MIN_TEAM_SIZE} до {MAX_TEAM_SIZE} игроков')
+            else:
+                team_name, team_size = '', 1
             if tournament.entries.filter(user=user).exists():
                 raise TournamentError('Вы уже записаны на этот турнир')
-            if tournament.entries.count() >= tournament.max_players:
+            taken = sum(e.team_size for e in tournament.entries.all())
+            left = tournament.max_players - taken
+            if left <= 0:
                 raise TournamentError('Мест больше нет')
-            TournamentEntry.objects.create(tournament=tournament, user=user, team_name=team_name)
+            if team_size > left:
+                raise TournamentError(f'Мест не хватает: осталось {left}, а в команде {team_size}')
+            TournamentEntry.objects.create(
+                tournament=tournament, user=user, team_name=team_name, team_size=team_size)
     except IntegrityError:
         raise TournamentError('Вы уже записаны на этот турнир')
     venue = tournament.venue
     notify(user, 'Вы записаны на турнир', f'{tournament.title}, {_when(tournament)}', venue.sport)
-    notify(venue.owner, 'Новый участник турнира', f'{team_name or user.first_name} ({user.first_name}) · {tournament.title}' if team_name else f'{user.first_name} · {tournament.title}', venue.sport)
+    notify(venue.owner, 'Новый участник турнира', f'{team_name} ({team_size} игр., {user.first_name}) · {tournament.title}' if team_name else f'{user.first_name} · {tournament.title}', venue.sport)
     return tournament
 
 

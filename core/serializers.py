@@ -137,6 +137,7 @@ class TournamentCreateSerializer(serializers.Serializer):
     hours_count = serializers.IntegerField(min_value=1, max_value=24, default=2)
     fee = serializers.IntegerField(min_value=0, max_value=1000000, default=0)
     max_players = serializers.IntegerField(min_value=2, max_value=200, default=10)
+    entry_type = serializers.ChoiceField(choices=['solo', 'team'], default='solo')
 
 
 def tournament_photo_url(tournament):
@@ -165,14 +166,15 @@ def tournament_data(tournament, user, with_players=False):
         'hours_count': tournament.hours_count,
         'fee': tournament.fee,
         'max_players': tournament.max_players,
-        'players_count': len(entries),
+        'players_count': sum(e.team_size for e in entries),
         'status': tournament.status,
+        'entry_type': tournament.entry_type,
         'is_finished': tournament.is_finished,
         'joined': user.is_authenticated and any(e.user_id == user.id for e in entries),
         'photo_url': tournament_photo_url(tournament),
     }
     if with_players and user.is_authenticated:
-        data['players'] = [e.team_name or e.user.first_name for e in entries]
+        data['players'] = [f'{e.team_name} · {e.team_size}' if e.team_name else e.user.first_name for e in entries]
     return data
 
 

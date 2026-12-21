@@ -158,6 +158,11 @@ class Tournament(models.Model):
         ('cancelled', 'Отменён'),
     ]
 
+    ENTRY_TYPES = [
+        ('solo', 'Одиночные игроки'),
+        ('team', 'Команды'),
+    ]
+
     venue = models.ForeignKey(Venue, on_delete=models.CASCADE, related_name='tournaments')
     title = models.CharField(max_length=100)
     description = models.CharField(max_length=300, blank=True)
@@ -167,6 +172,8 @@ class Tournament(models.Model):
     fee = models.PositiveIntegerField(default=0, help_text='Взнос с игрока, сом')
     max_players = models.PositiveSmallIntegerField(default=10)
     status = models.CharField(max_length=10, choices=STATUSES, default='open')
+    entry_type = models.CharField(max_length=5, choices=ENTRY_TYPES, default='solo',
+                                  help_text='solo: записываются отдельные игроки, team: записываются команды')
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -197,6 +204,7 @@ class TournamentEntry(models.Model):
     tournament = models.ForeignKey(Tournament, on_delete=models.CASCADE, related_name='entries')
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='tournament_entries')
     team_name = models.CharField(max_length=40, blank=True, default='', help_text='Название команды')
+    team_size = models.PositiveSmallIntegerField(default=1, help_text='Сколько игроков записано (1 для одиночной записи)')
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
