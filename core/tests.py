@@ -401,6 +401,13 @@ class TournamentTests(BaseTest):
         st = self.states()
         self.assertEqual((st[10], st[11], st[12]), ('blocked', 'blocked', 'free'))
 
+    def test_team_name_is_shown_instead_of_user_name(self):
+        t = self.create(max_players=3).data
+        self.assertEqual(self.pc.post(f"/api/tournaments/{t['id']}/join/", {'team_name': '  Барсы  '}, format='json').status_code, 200)
+        self.assertEqual(self.pc2.post(f"/api/tournaments/{t['id']}/join/", {}, format='json').status_code, 200)
+        r = self.pc.get(f"/api/tournaments/{t['id']}/")
+        self.assertEqual(r.data['players'], ['Барсы', 'Второй игрок'])
+
     def test_tournament_photo_upload_replace_and_delete(self):
         t = self.create().data
         self.assertIsNone(t['photo_url'])

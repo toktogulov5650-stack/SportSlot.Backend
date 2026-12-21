@@ -331,7 +331,7 @@ def tournament_join(request, tournament_id):
         return wrong_role()
     tournament = get_object_or_404(Tournament, id=tournament_id, venue__is_active=True)
     try:
-        services.join_tournament(request.user, tournament.id)
+        services.join_tournament(request.user, tournament.id, request.data.get('team_name', ''))
     except services.TournamentError as e:
         return error(str(e))
     tournament = get_object_or_404(_tournaments_qs(), id=tournament_id)

@@ -172,7 +172,7 @@ def tournament_data(tournament, user, with_players=False):
         'photo_url': tournament_photo_url(tournament),
     }
     if with_players and user.is_authenticated:
-        data['players'] = [e.user.first_name for e in entries]
+        data['players'] = [e.team_name or e.user.first_name for e in entries]
     return data
 
 

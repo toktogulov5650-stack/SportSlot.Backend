@@ -196,6 +196,7 @@ class TournamentEntry(models.Model):
 
     tournament = models.ForeignKey(Tournament, on_delete=models.CASCADE, related_name='entries')
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='tournament_entries')
+    team_name = models.CharField(max_length=40, blank=True, default='', help_text='Название команды')
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

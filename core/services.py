@@ -282,7 +282,8 @@ def _when(tournament):
     return f'{tournament.date:%d.%m}, {tournament.start_hour:02d}:00'
 
 
-def join_tournament(user, tournament_id):
+def join_tournament(user, tournament_id, team_name=''):
+    team_name = (team_name or '').strip()[:40]
     try:
         with transaction.atomic():
             tournament = Tournament.objects.select_for_update().select_related('venue__owner').get(id=tournament_id)
@@ -292,12 +293,12 @@ def join_tournament(user, tournament_id):
                 raise TournamentError('Вы уже записаны на этот турнир')
             if tournament.entries.count() >= tournament.max_players:
                 raise TournamentError('Мест больше нет')
-            TournamentEntry.objects.create(tournament=tournament, user=user)
+            TournamentEntry.objects.create(tournament=tournament, user=user, team_name=team_name)
     except IntegrityError:
         raise TournamentError('Вы уже записаны на этот турнир')
     venue = tournament.venue
     notify(user, 'Вы записаны на турнир', f'{tournament.title}, {_when(tournament)}', venue.sport)
-    notify(venue.owner, 'Новый участник турнира', f'{user.first_name} · {tournament.title}', venue.sport)
+    notify(venue.owner, 'Новый участник турнира', f'{team_name or user.first_name} ({user.first_name}) · {tournament.title}' if team_name else f'{user.first_name} · {tournament.title}', venue.sport)
     return tournament
 
 
