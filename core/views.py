@@ -85,6 +85,7 @@ def me(request):
 
 
 @api_view(['GET'])
+@permission_classes([AllowAny])
 def venues_list(request):
     venues = Venue.objects.filter(is_active=True).order_by('id')
     sport = request.query_params.get('sport')
@@ -94,9 +95,10 @@ def venues_list(request):
 
 
 @api_view(['GET'])
+@permission_classes([AllowAny])
 def venue_slots(request, venue_id):
     venue = get_object_or_404(Venue, id=venue_id)
-    is_owner = venue.owner_id == request.user.id
+    is_owner = request.user.is_authenticated and venue.owner_id == request.user.id
     if not venue.is_active and not is_owner:
         return error('Площадка недоступна', 404)
 
@@ -302,6 +304,7 @@ def _tournaments_qs():
 
 
 @api_view(['GET'])
+@permission_classes([AllowAny])
 def tournaments_list(request):
     """Предстоящие турниры на включённых площадках."""
     items = _tournaments_qs().filter(status='open', venue__is_active=True)
@@ -313,9 +316,11 @@ def tournaments_list(request):
 
 
 @api_view(['GET'])
+@permission_classes([AllowAny])
 def tournament_detail(request, tournament_id):
     tournament = get_object_or_404(_tournaments_qs(), id=tournament_id)
-    if not tournament.venue.is_active and tournament.venue.owner_id != request.user.id:
+    is_owner = request.user.is_authenticated and tournament.venue.owner_id == request.user.id
+    if not tournament.venue.is_active and not is_owner:
         return error('Турнир не найден', 404)
     return Response(tournament_data(tournament, request.user, with_players=True))
 

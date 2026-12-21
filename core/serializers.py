@@ -64,6 +64,8 @@ class VenueSerializer(serializers.ModelSerializer):
 
     def get_is_favorite(self, venue):
         user = self.context['request'].user
+        if not user.is_authenticated:
+            return False
         return Favorite.objects.filter(user=user, venue=venue).exists()
 
     def get_next_free(self, venue):
@@ -166,10 +168,10 @@ def tournament_data(tournament, user, with_players=False):
         'players_count': len(entries),
         'status': tournament.status,
         'is_finished': tournament.is_finished,
-        'joined': any(e.user_id == user.id for e in entries),
+        'joined': user.is_authenticated and any(e.user_id == user.id for e in entries),
         'photo_url': tournament_photo_url(tournament),
     }
-    if with_players:
+    if with_players and user.is_authenticated:
         data['players'] = [e.user.first_name for e in entries]
     return data
 

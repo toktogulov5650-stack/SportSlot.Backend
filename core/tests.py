@@ -81,7 +81,7 @@ class AuthTests(BaseTest):
         self.assertEqual(r.status_code, 400)
 
     def test_api_needs_token(self):
-        self.assertEqual(APIClient().get('/api/venues/').status_code, 401)
+        self.assertEqual(APIClient().get('/api/bookings/').status_code, 401)
 
 
 class BookingTests(BaseTest):
@@ -669,3 +669,23 @@ class AmenitiesTests(BaseTest):
         self.assertEqual(r.data['amenities'], ['lockers', 'lighting'])
         r = self.oc.patch(f'/api/owner/venues/{vid}/', {'price': 900}, format='json')
         self.assertEqual(r.data['amenities'], ['lockers', 'lighting'])     # другие правки удобства не трогают
+
+
+class GuestBrowseTests(BaseTest):
+    """Гость без входа может смотреть площадки и слоты, но не бронировать."""
+
+    def test_guest_sees_venues_and_slots(self):
+        guest = APIClient()
+        r = guest.get('/api/venues/')
+        self.assertEqual(r.status_code, 200)
+        self.assertTrue(r.json())
+        self.assertFalse(r.json()[0]['is_favorite'])
+        r = guest.get(f'/api/venues/{self.venue.id}/slots/')
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(guest.get('/api/tournaments/').status_code, 200)
+
+    def test_guest_cannot_book_or_open_private_data(self):
+        guest = APIClient()
+        self.assertEqual(guest.post('/api/bookings/', {}, format='json').status_code, 401)
+        self.assertEqual(guest.get('/api/bookings/').status_code, 401)
+        self.assertEqual(guest.get('/api/notifications/').status_code, 401)
